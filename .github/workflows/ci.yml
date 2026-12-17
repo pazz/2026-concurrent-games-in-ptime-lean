@@ -1,0 +1,35 @@
+# Continuous integration: builds the Lean project and runs both checks in checks/.
+name: ci
+
+# Runs only when triggered manually (Actions tab, or `gh workflow run ci`).
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Build the library, check the paper's results and their axioms (checks/Paper.lean),
+  # and replay all project declarations in a fresh kernel environment
+  # (checks/FromAxioms.lean). See README.md, "Verification".
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install elan (the toolchain comes from lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Download the mathlib cache
+        run: lake exe cache get
+      - name: Build PriceGames
+        run: lake build PriceGames
+      - name: The pinned manifest is consistent
+        run: git diff --exit-code lake-manifest.json
+      - name: Paper results and their axioms (checks/Paper.lean)
+        run: lake env lean checks/Paper.lean
+      - name: Kernel replay from the axioms (checks/FromAxioms.lean)
+        run: lake env lean --run checks/FromAxioms.lean
